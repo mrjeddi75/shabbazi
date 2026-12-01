@@ -1,6 +1,16 @@
 const ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // بدون 0/O و 1/I برای خوانایی
 
-export function randomCode(len = 6): string {
+/**
+ * طول کد اتاق و شناسه کاربر.
+ * کد اتاق همان شناسه میزبان است و به اشتراک گذاشته می‌شود؛ ۱۰ کاراکتر از این
+ * الفبا یعنی ۳۲^۱۰ ≈ ۱٫۱×۱۰^۱۵ حالت، پس حدس‌زدن کد عملاً ناممکن است.
+ */
+export const CODE_LEN = 10;
+
+/** شناسه‌های قدیمی ۶ کاراکتری هنوز پذیرفته می‌شوند تا اتاق‌های در جریان قطع نشوند */
+export const UID_PATTERN = /^[A-Z0-9]{6,12}$/;
+
+export function randomCode(len = CODE_LEN): string {
   const arr = new Uint32Array(len);
   crypto.getRandomValues(arr);
   return Array.from(arr, (n) => ALPH[n % ALPH.length]).join("");
@@ -8,19 +18,19 @@ export function randomCode(len = 6): string {
 
 export function getUid(): string {
   try {
-    let id = localStorage.getItem("gamenight.uid");
-    if (!id || !/^[A-Z0-9]{6}$/.test(id)) {
-      id = randomCode(6);
-      localStorage.setItem("gamenight.uid", id);
-    }
-    return id;
+    const id = localStorage.getItem("gamenight.uid");
+    // شناسه قدیمی و کوتاه (۶ کاراکتری) یک‌بار به شناسه ۱۰ کاراکتری ارتقا پیدا می‌کند
+    if (id && UID_PATTERN.test(id) && id.length >= CODE_LEN) return id;
+    const fresh = randomCode(CODE_LEN);
+    localStorage.setItem("gamenight.uid", fresh);
+    return fresh;
   } catch {
-    return randomCode(6);
+    return randomCode(CODE_LEN);
   }
 }
 
 export function resetUid(): string {
-  const id = randomCode(6);
+  const id = randomCode(CODE_LEN);
   try {
     localStorage.setItem("gamenight.uid", id);
   } catch {
@@ -34,7 +44,7 @@ export function normalizeCode(raw: string): string {
     .toUpperCase()
     .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
     .replace(/[^A-Z0-9]/g, "")
-    .slice(0, 6);
+    .slice(0, 12);
 }
 
 export function joinLink(code: string): string {

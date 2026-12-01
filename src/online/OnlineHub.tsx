@@ -87,7 +87,7 @@ export default function OnlineHub({ onBack, joinCode }: { onBack: () => void; jo
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
-    if (c.length !== 6) return setErr("کد اتاق باید ۶ حرف/عدد باشه.");
+    if (c.length < 6) return setErr("کد اتاق باید حداقل ۶ حرف/عدد باشه.");
     if (c === uid) return setErr("این شناسه‌ی خودته! برای میزبانی دکمه‌ی «ساخت اتاق» رو بزن.");
     setErr("");
     setSession({ role: "guest", code: c });
@@ -193,12 +193,12 @@ export default function OnlineHub({ onBack, joinCode }: { onBack: () => void; jo
             <input
               value={code}
               onChange={(e) => setCode(normalizeCode(e.target.value))}
-              placeholder="کد ۶ رقمی"
+              placeholder="کد اتاق"
               dir="ltr"
               autoCapitalize="characters"
               className="rounded-2xl border border-white/10 bg-white/5 px-4 py-2.5 text-center font-mono text-2xl font-black tracking-[0.3em] outline-none focus:border-violet-400"
             />
-            <Button type="submit" size="lg" variant="success" disabled={code.length !== 6}>
+            <Button type="submit" size="lg" variant="success" disabled={code.length < 6}>
               ورود 🚪
             </Button>
           </form>

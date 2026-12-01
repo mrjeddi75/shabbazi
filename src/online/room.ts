@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createRoomCipher, isSealed, type RoomCipher } from "./crypto";
+import { UID_PATTERN } from "./identity";
 import { Relay, TOPIC_PREFIX, type RelayOptions } from "./relay";
 import type { Member, RoomAction, RoomInfo, RoomState } from "./types";
 
@@ -14,7 +16,12 @@ export const topics = (code: string) => ({
 });
 export const ROOMS_WILDCARD = `${TOPIC_PREFIX}/rooms/+`;
 
-const UID_RE = /^[A-Z0-9]{6}$/;
+const UID_RE = UID_PATTERN;
+/** سقف اعضای هر اتاق؛ جلوی پر شدن اتاق با ورودهای خودکار را می‌گیرد */
+const MAX_MEMBERS = 16;
+/** سقف پیام هر کاربر در پنجره زمانی (ضد اسپم) */
+const MSG_LIMIT = 45;
+const MSG_WINDOW = 5000;
 const SAVE_KEY = (code: string) => `gamenight.room.${code}`;
 const SAVE_TTL = 6 * 60 * 60 * 1000;
 const HOST_BEAT = 12000;
@@ -88,6 +95,10 @@ export class HostRoom {
   private infoKey = "";
   private T: ReturnType<typeof topics>;
   private relays = 0;
+  /** صف انتشار رمزگذاری‌شده تا ترتیب پیام‌ها حفظ شود */
+  private outbox: Promise<void> = Promise.resolve();
+  private cipher: RoomCipher = createRoomCipher("");
+  private rate = new Map<string, number[]>();
 
   constructor(
     private code: string,
@@ -99,6 +110,7 @@ export class HostRoom {
     persist = true,
   ) {
     this.T = topics(code);
+    this.cipher = createRoomCipher(code);
     const base: RoomState = (persist && loadSaved(code)) || { code, members: [], game: null, g: null, opts: {}, v: 0 };
     this.state = upsertMember(base, code, name, true);
     this.persist = persist;
@@ -111,10 +123,12 @@ export class HostRoom {
       },
       onBrokerConnect: () => {
         // republish everything to (re)connected broker(s)
-        this.relay.publish(this.T.state, { sid: this.sid, s: this.state }, true);
+        this.publishState({ sid: this.sid, s: this.state }, true);
         this.publishInfo(true);
       },
-      onMessage: (topic, data) => topic === this.T.act && data && this.onAct(data),
+      onMessage: (topic, data) => {
+        if (topic === this.T.act && data) void this.onWire(data);
+      },
     });
   }
   private persist: boolean;
@@ -143,7 +157,7 @@ export class HostRoom {
     this.timers.forEach(clearInterval);
     if (closeRoom) {
       this.relay.publish(this.T.info, null, true);
-      this.relay.publish(this.T.state, { sid: this.sid, closed: true }, true);
+      this.publishState({ sid: this.sid, closed: true }, true);
     }
     this.relay.stop();
   }
@@ -178,23 +192,67 @@ export class HostRoom {
     return this.relays;
   }
 
+  /** پیام خام برگشتی از بروکر: اگر رمزشده باشد باز می‌شود */
+  private async onWire(data: Record<string, unknown>) {
+    try {
+      if (isSealed(data)) {
+        const opened = await this.cipher.open(data.e);
+        if (!opened) return;
+        this.onAct(opened);
+        return;
+      }
+      this.onAct(data); // سازگاری با نسخه قدیمی (پیام بدون رمز)
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  /** محدودیت نرخ پیام هر کاربر (ضد اسپم روی بروکر عمومی) */
+  private allowRate(uid: string): boolean {
+    const now = Date.now();
+    const hits = (this.rate.get(uid) ?? []).filter((t) => now - t < MSG_WINDOW);
+    if (hits.length >= MSG_LIMIT) {
+      this.rate.set(uid, hits);
+      return false;
+    }
+    hits.push(now);
+    this.rate.set(uid, hits);
+    return true;
+  }
+
   private onAct(d: Record<string, unknown>) {
     const u = String(d.uid ?? "");
     if (!UID_RE.test(u) || u === this.code) return;
     if (this.state.kicked?.includes(u)) return;
+    if (!this.allowRate(u)) return;
+
     const name = String(d.name ?? "").slice(0, 20);
-    this.lastSeen.set(u, Date.now());
+    const known = this.state.members.some((m) => m.uid === u);
+
     switch (d.k) {
-      case "hello":
-      case "ping":
+      case "hello": {
+        // ورود فقط تا سقف ظرفیت اتاق
+        if (!known && this.state.members.length >= MAX_MEMBERS) return;
+        this.lastSeen.set(u, Date.now());
         this.commitIfChanged(upsertMember(this.state, u, name, true));
-        if (d.k === "hello") this.relay.publish(this.T.state, { sid: this.sid, s: this.state }, true);
+        this.publishState({ sid: this.sid, s: this.state }, true);
         break;
+      }
+      case "ping": {
+        if (!known) return;
+        this.lastSeen.set(u, Date.now());
+        this.commitIfChanged(upsertMember(this.state, u, name, true));
+        break;
+      }
       case "bye":
+        if (!known) return;
         this.lastSeen.delete(u);
         this.commitIfChanged(setOnline(this.state, u, false));
         break;
       case "act": {
+        // اکشن فقط از عضو پذیرفته‌شده؛ ورود باید قبلاً با hello انجام شده باشد
+        if (!known) return;
+        this.lastSeen.set(u, Date.now());
         const s = upsertMember(this.state, u, name, true);
         if (s !== this.state) this.commit(s);
         if (d.a && typeof d.a === "object") this.dispatch(d.a as RoomAction, u);
@@ -210,12 +268,40 @@ export class HostRoom {
   private commit(s: RoomState) {
     this.state = { ...s, v: s.v + 1 };
     this.l.onState(this.state);
-    this.relay.publish(this.T.state, { sid: this.sid, s: this.state }, true);
+    this.publishState({ sid: this.sid, s: this.state }, true);
     this.publishInfo(false);
     if (this.persist) save(this.code, this.state);
   }
 
+  /**
+   * وضعیت اتاق رمزگذاری و منتشر می‌شود. صف، ترتیب انتشار را حفظ می‌کند تا
+   * نسخه قدیمی‌تر روی جدیدتر ننشیند.
+   */
+  private publishState(payload: Record<string, unknown>, retain: boolean) {
+    this.outbox = this.outbox
+      .then(async () => {
+        const sealed = await this.cipher.seal(payload);
+        this.relay.publish(this.T.state, { e: sealed }, retain);
+      })
+      .catch(() => {
+        /* یک انتشار ناموفق نباید صف را قفل کند */
+      });
+  }
+
+  /**
+   * اطلاعات عمومی اتاق برای فهرست اتاق‌ها.
+   * اتاق خصوصی هیچ نام/تعداد/بازی‌ای منتشر نمی‌کند؛ فقط یک ضربان زمانی تا
+   * مهمان‌ها بفهمند میزبان آنلاین است.
+   */
   private publishInfo(force: boolean) {
+    const now = Date.now();
+    if (!this.pub) {
+      if (!force && this.infoKey === "private") return;
+      this.infoKey = "private";
+      this.relay.publish(this.T.info, { code: this.code, pub: false, at: now }, true);
+      return;
+    }
+
     const s = this.state;
     const info: RoomInfo = {
       code: this.code,
@@ -223,8 +309,8 @@ export class HostRoom {
       game: s.game,
       playing: !!s.g,
       count: s.members.filter((m) => m.online).length,
-      pub: this.pub,
-      at: Date.now(),
+      pub: true,
+      at: now,
     };
     const key = `${info.host}|${info.game}|${info.playing}|${info.count}|${info.pub}`;
     if (!force && key === this.infoKey) return;
@@ -246,6 +332,8 @@ export class GuestRoom {
   private closed = false;
   private timers: ReturnType<typeof setInterval>[] = [];
   private lastStatus: RoomStatus | null = null;
+  private cipher: RoomCipher = createRoomCipher("");
+  private outbox: Promise<void> = Promise.resolve();
 
   constructor(
     private code: string,
@@ -255,6 +343,7 @@ export class GuestRoom {
     WS?: WSCtor,
   ) {
     this.T = topics(code);
+    this.cipher = createRoomCipher(code);
     this.relay = new Relay({
       WS,
       will: { topic: this.T.act, data: { k: "bye", uid }, retain: false },
@@ -304,10 +393,18 @@ export class GuestRoom {
 
   private send(k: string, extra: Record<string, unknown> = {}) {
     if (this.kicked) return;
-    this.relay.publish(this.T.act, { k, uid: this.uid, name: this.name, ...extra }, false);
+    const payload = { k, uid: this.uid, name: this.name, ...extra };
+    this.outbox = this.outbox
+      .then(async () => {
+        const sealed = await this.cipher.seal(payload);
+        this.relay.publish(this.T.act, { e: sealed }, false);
+      })
+      .catch(() => {
+        /* انتشار ناموفق، بقیه پیام‌ها را متوقف نمی‌کند */
+      });
   }
 
-  private onMsg(topic: string, data: Record<string, unknown> | null, retained: boolean) {
+  private async onMsg(topic: string, data: Record<string, unknown> | null, retained: boolean) {
     if (topic === this.T.info) {
       if (data && typeof data.at === "number" && (!retained || Math.abs(Date.now() - data.at) < FRESH_SKEW)) {
         this.hostSeen = Date.now();
@@ -317,6 +414,12 @@ export class GuestRoom {
       return;
     }
     if (topic !== this.T.state || !data) return;
+    const plain = isSealed(data) ? await this.cipher.open(data.e) : data;
+    if (!plain) return;
+    this.applyState(plain, retained);
+  }
+
+  private applyState(data: Record<string, unknown>, retained: boolean) {
     if (data.closed) {
       if (!retained || (this.state && data.sid === this.sid)) this.closed = true;
       this.evaluate();
