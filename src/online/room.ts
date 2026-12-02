@@ -57,7 +57,12 @@ function loadSaved(code: string): RoomState | null {
     if (!raw) return null;
     const { at, s } = JSON.parse(raw) as { at: number; s: RoomState };
     if (Date.now() - at > SAVE_TTL || s.code !== code) return null;
-    return { ...s, members: s.members.map((m) => ({ ...m, online: m.uid === code })) };
+    const hostUid = s.hostUid ?? s.code;
+    return {
+      ...s,
+      hostUid,
+      members: s.members.map((m) => ({ ...m, online: m.uid === hostUid })),
+    };
   } catch {
     return null;
   }
@@ -102,6 +107,7 @@ export class HostRoom {
 
   constructor(
     private code: string,
+    private hostUid: string,
     private name: string,
     private pub: boolean,
     private reducer: Reducer,
@@ -111,8 +117,11 @@ export class HostRoom {
   ) {
     this.T = topics(code);
     this.cipher = createRoomCipher(code);
-    const base: RoomState = (persist && loadSaved(code)) || { code, members: [], game: null, g: null, opts: {}, v: 0 };
-    this.state = upsertMember(base, code, name, true);
+    const saved = persist ? loadSaved(code) : null;
+    const base: RoomState = saved
+      ? { ...saved, hostUid: saved.hostUid ?? saved.code }
+      : { code, hostUid, members: [], game: null, g: null, opts: {}, v: 0 };
+    this.state = upsertMember(base, hostUid, name, true);
     this.persist = persist;
     this.relay = new Relay({
       WS,
@@ -144,7 +153,7 @@ export class HostRoom {
         const now = Date.now();
         let s = this.state;
         for (const m of s.members) {
-          if (m.uid === this.code || !m.online) continue;
+          if (m.uid === this.hostUid || !m.online) continue;
           if (now - (this.lastSeen.get(m.uid) ?? 0) > MEMBER_TIMEOUT) s = setOnline(s, m.uid, false);
         }
         if (s !== this.state) this.commit(s);
@@ -164,7 +173,7 @@ export class HostRoom {
 
   setName(name: string) {
     this.name = name;
-    this.commit(upsertMember(this.state, this.code, name, true));
+    this.commit(upsertMember(this.state, this.hostUid, name, true));
   }
 
   setPublic(pub: boolean) {
@@ -172,7 +181,7 @@ export class HostRoom {
     this.publishInfo(true);
   }
 
-  dispatch(a: RoomAction, from = this.code) {
+  dispatch(a: RoomAction, from = this.hostUid) {
     if (a?.type === "chat") {
       const now = Date.now();
       if (now - (this.lastChat.get(from) ?? 0) < 700) return;
@@ -222,7 +231,7 @@ export class HostRoom {
 
   private onAct(d: Record<string, unknown>) {
     const u = String(d.uid ?? "");
-    if (!UID_RE.test(u) || u === this.code) return;
+    if (!UID_RE.test(u) || u === this.hostUid) return;
     if (this.state.kicked?.includes(u)) return;
     if (!this.allowRate(u)) return;
 
@@ -491,7 +500,14 @@ export function useRoom({ role, code, uid, name, pub, reducer }: UseRoomOptions)
     };
     const room =
       role === "host"
-        ? new HostRoom(code, nameRef.current, pubRef.current, (s, a, u) => reducerRef.current(s, a, u), l)
+        ? new HostRoom(
+            code,
+            uid,
+            nameRef.current,
+            pubRef.current,
+            (s, a, u) => reducerRef.current(s, a, u),
+            l,
+          )
         : new GuestRoom(code, uid, nameRef.current, l);
     roomRef.current = room;
     room.start();

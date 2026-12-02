@@ -15,7 +15,9 @@ export interface ChatMessage {
 }
 
 export interface RoomState {
-  code: string; // = host uid
+  code: string; // کد اتاق؛ برای هر اتاق تازه است
+  /** شناسه میزبان؛ از کد اتاق جداست تا با هر بازی عوض نشود */
+  hostUid?: string;
   members: Member[];
   game: string | null;
   g: unknown | null;

@@ -4,7 +4,7 @@ import { useLocalStorage } from "@/lib/hooks";
 import { toFa } from "@/lib/utils";
 import { cn } from "@/utils/cn";
 import { OfflineDot } from "./common";
-import { getUid, joinLink, normalizeCode, resetUid } from "./identity";
+import { CODE_LEN, getUid, joinLink, normalizeCode, randomCode, resetUid } from "./identity";
 import { gameOpts, ONLINE_BY_ID, ONLINE_GAMES, roomReducer } from "./registry";
 import { BROKERS } from "./relay";
 import { clearSavedRoom, useRoom, useRoomList, type RoomStatus } from "./room";
@@ -88,7 +88,6 @@ export default function OnlineHub({ onBack, joinCode }: { onBack: () => void; jo
       return;
     }
     if (c.length < 6) return setErr("کد اتاق باید حداقل ۶ حرف/عدد باشه.");
-    if (c === uid) return setErr("این شناسه‌ی خودته! برای میزبانی دکمه‌ی «ساخت اتاق» رو بزن.");
     setErr("");
     setSession({ role: "guest", code: c });
   };
@@ -174,7 +173,8 @@ export default function OnlineHub({ onBack, joinCode }: { onBack: () => void; jo
                 return;
               }
               setErr("");
-              setSession({ role: "host", code: uid });
+              // هر اتاق کد تازه می‌گیرد تا کد یک بازی، کلید بقیه اتاق‌های میزبان نباشد
+              setSession({ role: "host", code: randomCode(CODE_LEN) });
             }}
           >
             ساخت اتاق ✨
@@ -362,7 +362,7 @@ function RoomScreen({
 
           {inGame && def ? (
             <>
-              <def.View g={state.g} me={uid} hostId={state.code} members={state.members} send={(a: unknown) => send({ type: "g", a })} />
+              <def.View g={state.g} me={uid} hostId={state.hostUid ?? state.code} members={state.members} send={(a: unknown) => send({ type: "g", a })} />
               {isHost && (
                 <Button variant="ghost" onClick={() => confirm("بازی تموم بشه و برگردید به لابی؟") && send({ type: "lobby" })}>
                   🏠 بازگشت همه به لابی
@@ -403,7 +403,7 @@ function RoomScreen({
                     <div key={m.uid} className={cn("flex items-center gap-2 rounded-xl px-3 py-2", m.online ? "bg-white/5" : "bg-black/20 opacity-60")}>
                       <OfflineDot online={m.online} />
                       <span className="font-bold">{m.name}</span>
-                      {m.uid === state.code && <span title="میزبان">👑</span>}
+                      {m.uid === (state.hostUid ?? state.code) && <span title="میزبان">👑</span>}
                       {m.uid === uid && <span className="text-xs text-violet-300">(تو)</span>}
                       <span dir="ltr" className="ms-auto hidden font-mono text-xs text-slate-500 min-[400px]:inline">{m.uid}</span>
                       {isHost && m.uid !== uid && (
