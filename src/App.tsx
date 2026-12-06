@@ -1,15 +1,21 @@
-import { useEffect, useState, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
 import { Card, PlayersEditor } from "@/components/ui";
-import Bomb from "@/games/Bomb";
-import Charades from "@/games/Charades";
-import EsmFamil from "@/games/EsmFamil";
-import Mafia from "@/games/Mafia";
-import Spyfall from "@/games/Spyfall";
-import TruthOrDare from "@/games/TruthOrDare";
-import Dooz12 from "@/games/Dooz12";
-import Mench from "@/games/Mench";
+/**
+ * بازی‌ها تنبل بارگذاری می‌شوند (code splitting) تا بار اول روی موبایل سبک بماند؛
+ * صفحه‌ی خانه و لیست بازی‌ها بدون دانلود همه‌ی بازی‌ها بالا می‌آید.
+ */
+const Spyfall = lazy(() => import("@/games/Spyfall"));
+const Mafia = lazy(() => import("@/games/Mafia"));
+const Charades = lazy(() => import("@/games/Charades"));
+const EsmFamil = lazy(() => import("@/games/EsmFamil"));
+const TruthOrDare = lazy(() => import("@/games/TruthOrDare"));
+const WouldYouRather = lazy(() => import("@/games/WouldYouRather"));
+const Dooz12 = lazy(() => import("@/games/Dooz12"));
+const Mench = lazy(() => import("@/games/Mench"));
+const Bomb = lazy(() => import("@/games/Bomb"));
+const OnlineHub = lazy(() => import("@/online/OnlineHub"));
 import { usePlayers } from "@/lib/hooks";
-import OnlineHub from "@/online/OnlineHub";
+
 import { primeAudio, toFa } from "@/lib/utils";
 import { cn } from "@/utils/cn";
 
@@ -31,6 +37,7 @@ const GAMES: GameMeta[] = [
   { id: "charades", name: "پانتومیم", emoji: "🎭", desc: "تیمی! فیلم، ضرب‌المثل، حیوان… بدون حرف زدن اجرا کن.", players: "۴+", time: "۱۵ دقیقه", accent: "from-amber-400 to-orange-600", component: Charades },
   { id: "esmfamil", name: "اسم فامیل", emoji: "✍️", desc: "گردونه‌ی حروف، تایمر و جدول امتیاز؛ فقط کاغذ و خودکار بیارید.", players: "۲ تا ۱۰", time: "۲۰ دقیقه", accent: "from-sky-400 to-indigo-600", component: EsmFamil, tag: "نوستالژی" },
   { id: "tod", name: "جرأت یا حقیقت", emoji: "🍾", desc: "بطری بچرخون! کارت‌های حقیقت و جرأت بامزه.", players: "۲ تا ۱۲", time: "آزاد", accent: "from-fuchsia-500 to-purple-700", component: TruthOrDare },
+  { id: "wyr", name: "کدوم رو ترجیح می‌دی؟", emoji: "⚖️", desc: "دو گزینه، یک انتخاب! رأی جمع کن و بعد نتیجه و بحث گروهی.", players: "۲+", time: "۱۰ دقیقه", accent: "from-cyan-400 to-blue-600", component: WouldYouRather, tag: "بحث‌برانگیز" },
   { id: "dooz", name: "دوز ۱۲ تایی", emoji: "⭕", desc: "بازی فکری دو نفره؛ دوز بساز و مهره‌های حریف رو حذف کن!", players: "۲", time: "۱۵ دقیقه", accent: "from-lime-400 to-emerald-600", component: Dooz12, tag: "جدید" },
   { id: "mench", name: "منچ", emoji: "🎲", desc: "منچ ۴ نفره با تاس، زدن مهره و ربات برای جاهای خالی.", players: "۲ تا ۴", time: "۲۰ دقیقه", accent: "from-yellow-400 to-red-500", component: Mench, tag: "جدید" },
   { id: "bomb", name: "بمب کلمات", emoji: "💣", desc: "یه کلمه بگو و گوشی رو رد کن، قبل از اینکه بترکه!", players: "۲ تا ۱۰", time: "۱۰ دقیقه", accent: "from-orange-500 to-red-600", component: Bomb, tag: "هیجانی" },
@@ -64,15 +71,31 @@ export default function App() {
   const [path, query = ""] = route.split("?");
   if (path === "online") {
     const join = new URLSearchParams(query).get("join") ?? undefined;
-    return <OnlineHub joinCode={join} onBack={() => navigate("")} />;
+    return (
+      <Suspense fallback={<RouteLoading />}>
+        <OnlineHub joinCode={join} onBack={() => navigate("")} />
+      </Suspense>
+    );
   }
 
   const game = GAMES.find((g) => g.id === path);
   if (game) {
     const G = game.component;
-    return <G key={game.id} onBack={() => navigate("")} />;
+    return (
+      <Suspense fallback={<RouteLoading />}>
+        <G key={game.id} onBack={() => navigate("")} />
+      </Suspense>
+    );
   }
   return <Home onOpen={(id) => navigate(id)} />;
+}
+
+function RouteLoading() {
+  return (
+    <div className="flex min-h-screen items-center justify-center">
+      <div className="h-10 w-10 animate-spin rounded-full border-4 border-white/10 border-t-violet-400" role="status" aria-label="در حال بارگذاری" />
+    </div>
+  );
 }
 
 function Home({ onOpen }: { onOpen: (id: string) => void }) {

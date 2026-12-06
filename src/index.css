@@ -58,11 +58,30 @@ html {
   font-family: var(--font-sans);
   -webkit-tap-highlight-color: transparent;
   overflow-x: hidden;
+  /* جلوگیری از «کشیدگی» ناخواسته‌ی صفحه در iOS */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
+/* حداقل ۱۶px تا Safari/iOS هنگام فوکوس روی ورودی زوم نکند */
 @media (max-width: 640px) {
   input, textarea, select { font-size: 16px; }
 }
+
+/* ارتفاع پویا (نوار آدرس موبایل) بدون پرش چیدمان */
+@supports (height: 100dvh) {
+  body { min-height: 100dvh; }
+}
+
+/* ناحیه‌ی امن پایین/بالا برای گوشی‌های ناچ‌دار */
+#root {
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+/* لمس‌کردن باید فقط یک بار عمل کند (رفع تأخیر ۳۰۰ms در برخی WebViewها) */
+button, [role="button"], a { touch-action: manipulation; }
 
 body {
   @apply bg-slate-950 text-slate-100 antialiased min-h-screen;
@@ -80,4 +99,23 @@ body {
 .no-select {
   user-select: none;
   -webkit-user-select: none;
+}
+
+/* اسکرول افقی داخل کارت‌ها باید مستقل باشد و صفحه را نکشد */
+body {
+  overscroll-behavior-y: contain;
+}
+
+/* برای کاربرانی که انیمیشن کم می‌خواهند */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* حالت تمام‌صفحه‌ی مستقل (PWA) روی iOS */
+@media (display-mode: standalone) {
+  body { -webkit-user-select: none; user-select: none; }
 }

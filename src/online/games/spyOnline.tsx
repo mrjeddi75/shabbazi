@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Banner, Button, Card, SectionTitle, TimerBar } from "@/components/ui";
+import { Banner, Button, Card, SectionTitle, TimerBar, useConfirm } from "@/components/ui";
 import { SPY_LOCATIONS } from "@/data/spyfall";
 import { alarm, beep, shuffle, toFa } from "@/lib/utils";
 import { cn } from "@/utils/cn";
@@ -56,6 +56,9 @@ export const spyOnline: OnlineGame<G, A> = {
   min: 3,
   max: 12,
   accent: "from-emerald-400 to-teal-600",
+  // جاسوس: سازنده فقط زمان/رأی‌گیری را مدیریت می‌کند و خودش جزو بازیکنان نیست
+  hostPlays: false,
+  hostRoleHint: "سازنده گرداننده است و در بازی نقش ندارد",
   options: [
     { key: "minutes", label: "زمان بازی", min: 2, max: 20, def: 8, suffix: "دقیقه" },
     { key: "spies", label: "تعداد جاسوس", min: 1, max: 3, def: 1 },
@@ -87,8 +90,10 @@ export const spyOnline: OnlineGame<G, A> = {
     return g;
   },
   View: ({ g, me, hostId, members, send }) => {
+    const { confirm, dialog } = useConfirm();
     const isSpy = g.spies.includes(me);
     const playing = g.players.includes(me);
+    const isNarrator = me === hostId;
     const loc = SPY_LOCATIONS[g.loc];
     const [now, setNow] = useState(Date.now());
     const [guessing, setGuessing] = useState(false);
@@ -175,6 +180,15 @@ export const spyOnline: OnlineGame<G, A> = {
                   <div className="mt-3 text-sm text-slate-300">نقش تو: <b className="text-emerald-200">{g.roles[me]}</b></div>
                 </SecretCard>
               )
+            ) : isNarrator ? (
+              <Card className="text-center">
+                <div className="text-5xl">🎙️</div>
+                <div className="mt-2 text-xl font-black">تو گرداننده‌ای</div>
+                <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-slate-300">
+                  در این دور نقش/مکان به تو داده نمی‌شود. زمان را مدیریت کن، وقتی همه رأی دادند نتیجه را اعلام کن
+                  و اگر لازم شد رأی‌گیری را دستی ببند.
+                </p>
+              </Card>
             ) : (
               <Card className="text-center text-slate-300">👀 تو این دور تماشاگری</Card>
             )}
@@ -215,7 +229,7 @@ export const spyOnline: OnlineGame<G, A> = {
                     <SectionTitle hint="فقط یک فرصت داری!">مکان کجاست؟</SectionTitle>
                     <div className="grid grid-cols-2 gap-1.5">
                       {locList.map((l) => (
-                        <button key={l.i} onClick={() => confirm(`مطمئنی «${l.name}»؟`) && send({ type: "guess", loc: l.i })} className="rounded-xl bg-white/5 px-2 py-2 text-sm hover:bg-white/15">
+                        <button key={l.i} onClick={async () => (await confirm(`مطمئنی «${l.name}»؟ فقط یک فرصت داری.`, { title: "حدس مکان", confirmLabel: "همینه!" })) && send({ type: "guess", loc: l.i })} className="rounded-xl bg-white/5 px-2 py-2 text-sm hover:bg-white/15">
                           {l.emoji} {l.name}
                         </button>
                       ))}
@@ -226,7 +240,7 @@ export const spyOnline: OnlineGame<G, A> = {
               </Card>
             )}
 
-            {!isSpy && (
+            {playing && !isSpy && (
               <Card>
                 <SectionTitle>🗺️ مکان‌های ممکن</SectionTitle>
                 <div className="flex flex-wrap gap-1.5">
@@ -237,8 +251,9 @@ export const spyOnline: OnlineGame<G, A> = {
               </Card>
             )}
 
+            {dialog}
             {me === hostId && (
-              <Button variant="danger" onClick={() => confirm("رأی‌گیری بسته بشه و نتیجه اعلام بشه؟") && send({ type: "reveal" })}>🏁 پایان و اعلام نتیجه</Button>
+              <Button variant="danger" onClick={async () => (await confirm("رأی‌گیری بسته بشه و نتیجه اعلام بشه؟", { title: "اعلام نتیجه", confirmLabel: "اعلام کن", danger: true })) && send({ type: "reveal" })}>🏁 پایان و اعلام نتیجه</Button>
             )}
           </>
         )}

@@ -22,6 +22,16 @@ export default defineConfig(({ mode }) => ({
   },
   // مسیرهای نسبی تا روی GitHub Pages در زیرمسیر /shabbazi/ هم کار کند
   base: "./",
+  // اجازه‌ی دامنه‌ی پیش‌نمایش میزبان (Arena/E2B) و شبکه‌ی محلی؛
+  // بدون این، Vite درخواست‌های دامنه‌ی preview را با 403 رد می‌کند.
+  preview: {
+    host: "0.0.0.0",
+    allowedHosts: true,
+  },
+  server: {
+    host: "0.0.0.0",
+    allowedHosts: true,
+  },
   build: {
     target: "es2020",
     sourcemap: false,

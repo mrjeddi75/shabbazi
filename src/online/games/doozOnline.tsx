@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { Banner, Button, Card } from "@/components/ui";
+import { Banner, Button, Card, useConfirm } from "@/components/ui";
 import { click, count, DoozBoard, doozHighlights, initial, PCOL, type P, type S } from "@/games/Dooz12";
 import { beep, toFa, vibrate } from "@/lib/utils";
 import { cn } from "@/utils/cn";
@@ -31,6 +31,9 @@ export const doozOnline: OnlineGame<G, A> = {
   min: 2,
   max: 2,
   accent: "from-lime-400 to-emerald-600",
+  // دوز دو نفره است و سازنده‌ی اتاق هم یکی از دو بازیکن؛ میزبان «بازیکن-میزبان» است
+  hostPlays: true,
+  hostRoleHint: "سازنده‌ی اتاق هم بازی می‌کند (یکی از دو نفر)",
   init: (players) => ({ s: initial(0), seats: [players[0].uid, players[1].uid], wins: [0, 0], starter: 0 }),
   reduce: (g, a, uid, members) => {
     const myP = g.seats.indexOf(uid);
@@ -55,6 +58,7 @@ export const doozOnline: OnlineGame<G, A> = {
   },
   View: ({ g, me, members, send }) => {
     const s = g.s;
+    const { confirm, dialog } = useConfirm();
     const myP = g.seats.indexOf(me);
     const myTurn = myP === s.turn && s.winner === null;
     const nm = names(g, members);
@@ -133,12 +137,13 @@ export const doozOnline: OnlineGame<G, A> = {
         {myP >= 0 && (
           <div className="grid grid-cols-1 gap-2">
             {s.winner === null ? (
-              <Button variant="secondary" onClick={() => confirm("مطمئنی می‌خوای تسلیم بشی؟") && send({ type: "resign" })}>🏳️ تسلیم</Button>
+              <Button variant="secondary" onClick={async () => (await confirm("مطمئنی می‌خوای تسلیم بشی؟", { title: "تسلیم شدن", confirmLabel: "تسلیم می‌شم", danger: true })) && send({ type: "resign" })}>🏳️ تسلیم</Button>
             ) : (
               <Button size="lg" className="bg-gradient-to-br from-lime-400 to-emerald-600" onClick={() => send({ type: "again" })}>بازی دوباره 🔁</Button>
             )}
           </div>
         )}
+        {dialog}
       </>
     );
   },

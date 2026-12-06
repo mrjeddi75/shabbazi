@@ -8,3 +8,12 @@ createRoot(document.getElementById("root")!).render(
     <App />
   </StrictMode>
 );
+
+// سرویس‌ورکر فقط در نسخه‌ی production؛ در dev باعث کش‌شدن HMR می‌شود
+if ("serviceWorker" in navigator && import.meta.env.PROD) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {
+      /* آفلاین‌سازی اختیاری است؛ نبود آن نباید اپ را بشکند */
+    });
+  });
+}

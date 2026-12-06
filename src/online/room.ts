@@ -76,6 +76,60 @@ function save(code: string, s: RoomState) {
   }
 }
 
+/**
+ * اعتبارسنجی وضعیت دریافتی از شبکه.
+ * وضعیت با کلید اتاق رمز می‌شود، اما هر عضو رمزنگاری‌شده می‌تواند پیام بسازد؛
+ * پس شکل داده را محدود می‌کنیم تا نه رابط کاربری خراب شود و نه حافظه پر شود.
+ */
+export function sanitizeState(raw: unknown, code: string): RoomState | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  if (o.code !== code) return null;
+  const hostUid = typeof o.hostUid === "string" && UID_PATTERN.test(o.hostUid) ? o.hostUid : code;
+  if (!Array.isArray(o.members)) return null;
+  const members: Member[] = o.members
+    .slice(0, 48)
+    .filter((m): m is Record<string, unknown> => Boolean(m) && typeof m === "object")
+    .map((m) => ({
+      uid: String(m.uid ?? ""),
+      name: String(m.name ?? "").slice(0, 20) || "مهمان",
+      online: Boolean(m.online),
+    }))
+    .filter((m) => UID_PATTERN.test(m.uid));
+  if (!members.some((m) => m.uid === hostUid)) return null;
+  const chat = Array.isArray(o.chat)
+    ? o.chat
+        .slice(-60)
+        .filter((c): c is Record<string, unknown> => Boolean(c) && typeof c === "object")
+        .map((c) => ({
+          id: String(c.id ?? ""),
+          uid: String(c.uid ?? ""),
+          name: String(c.name ?? "").slice(0, 20),
+          text: String(c.text ?? "").slice(0, 280),
+          at: Number(c.at) || 0,
+        }))
+        .filter((c) => c.id && c.text)
+    : undefined;
+  const opts: Record<string, number> = {};
+  if (o.opts && typeof o.opts === "object") {
+    for (const [k, v] of Object.entries(o.opts as Record<string, unknown>)) {
+      if (typeof v === "number" && Number.isFinite(v)) opts[k] = v;
+    }
+  }
+  return {
+    code,
+    hostUid,
+    members,
+    game: typeof o.game === "string" ? o.game : null,
+    g: o.g ?? null,
+    opts,
+    v: Number(o.v) || 0,
+    kicked: Array.isArray(o.kicked) ? o.kicked.filter((u) => typeof u === "string").slice(-20) : undefined,
+    chat,
+    lastKick: typeof o.lastKick === "string" ? o.lastKick : undefined,
+  };
+}
+
 export function clearSavedRoom(code: string) {
   try {
     localStorage.removeItem(SAVE_KEY(code));
@@ -201,16 +255,15 @@ export class HostRoom {
     return this.relays;
   }
 
-  /** پیام خام برگشتی از بروکر: اگر رمزشده باشد باز می‌شود */
+  /**
+   * پیام خام برگشتی از بروکر: فقط پیام رمزشده پذیرفته می‌شود.
+   * پذیرفتن پیام بدون رمز یعنی هر کسی روی بروکر عمومی می‌توانست اکشن تزریق کند.
+   */
   private async onWire(data: Record<string, unknown>) {
     try {
-      if (isSealed(data)) {
-        const opened = await this.cipher.open(data.e);
-        if (!opened) return;
-        this.onAct(opened);
-        return;
-      }
-      this.onAct(data); // سازگاری با نسخه قدیمی (پیام بدون رمز)
+      if (!isSealed(data)) return;
+      const opened = await this.cipher.open(data.e);
+      if (opened) this.onAct(opened);
     } catch (error) {
       console.error(error);
     }
@@ -232,7 +285,8 @@ export class HostRoom {
   private onAct(d: Record<string, unknown>) {
     const u = String(d.uid ?? "");
     if (!UID_RE.test(u) || u === this.hostUid) return;
-    if (this.state.kicked?.includes(u)) return;
+    // کسی که اخراج شده می‌تواند با «درخواست ورود مجدد» برگردد (رجوع به unblock)
+    if (this.state.kicked?.includes(u) && d.k !== "hello") return;
     if (!this.allowRate(u)) return;
 
     const name = String(d.name ?? "").slice(0, 20);
@@ -240,11 +294,14 @@ export class HostRoom {
 
     switch (d.k) {
       case "hello": {
-        // ورود فقط تا سقف ظرفیت اتاق
-        if (!known && this.state.members.length >= MAX_MEMBERS) return;
+        // ظرفیت فقط بر اساس اعضای آنلاین است؛ وگرنه با ۱۶ ورود/خروج اتاق برای همیشه پر می‌شد
+        if (this.state.kicked?.includes(u)) return;
+        const onlineCount = this.state.members.filter((m) => m.online).length;
+        if (!known && onlineCount >= MAX_MEMBERS) return;
         this.lastSeen.set(u, Date.now());
         this.commitIfChanged(upsertMember(this.state, u, name, true));
-        this.publishState({ sid: this.sid, s: this.state }, true);
+        // commit خودش وضعیت را منتشر می‌کند؛ انتشار دوباره باعث رمزگذاری تکراری و اسپم می‌شد
+        if (!this.state.members.some((m) => m.uid === u)) this.publishState({ sid: this.sid, s: this.state }, true);
         break;
       }
       case "ping": {
@@ -341,6 +398,7 @@ export class GuestRoom {
   private closed = false;
   private timers: ReturnType<typeof setInterval>[] = [];
   private lastStatus: RoomStatus | null = null;
+  private lastRelays = -1;
   private cipher: RoomCipher = createRoomCipher("");
   private outbox: Promise<void> = Promise.resolve();
 
@@ -434,9 +492,9 @@ export class GuestRoom {
       this.evaluate();
       return;
     }
-    const s = data.s as RoomState | undefined;
+    const s = sanitizeState(data.s, this.code);
     const sid = String(data.sid ?? "");
-    if (!s || s.code !== this.code) return;
+    if (!s) return;
     if (this.state && sid === this.sid && s.v <= this.state.v) return;
     this.sid = sid;
     this.state = s;
@@ -458,10 +516,10 @@ export class GuestRoom {
       else if (!this.hostSeen && now - this.startedAt < 10000) st = "connecting";
       else st = "hostaway";
     } else st = "ready";
-    if (st !== this.lastStatus) {
-      this.lastStatus = st;
-      this.l.onStatus(st, this.relays);
-    } else this.l.onStatus(st, this.relays);
+    if (st === this.lastStatus && this.lastRelays === this.relays) return;
+    this.lastStatus = st;
+    this.lastRelays = this.relays;
+    this.l.onStatus(st, this.relays);
   }
 }
 

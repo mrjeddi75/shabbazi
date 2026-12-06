@@ -1,4 +1,4 @@
-import { useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react";
 import { cn } from "@/utils/cn";
 import { formatTime, toFa } from "@/lib/utils";
 
@@ -25,10 +25,12 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
   size?: Size;
   full?: boolean;
+  ref?: Ref<HTMLButtonElement>;
 }
-export function Button({ variant = "primary", size = "md", full, className, ...rest }: ButtonProps) {
+export function Button({ variant = "primary", size = "md", full, className, ref, ...rest }: ButtonProps) {
   return (
     <button
+      ref={ref}
       className={cn(
         "inline-flex items-center justify-center gap-2 font-bold transition active:scale-95 disabled:opacity-40 disabled:pointer-events-none select-none",
         variants[variant],
@@ -298,6 +300,113 @@ export function Banner({ emoji, title, subtitle, className }: { emoji: string; t
       <div className="text-6xl animate-float">{emoji}</div>
       <div className="mt-3 text-2xl font-black">{title}</div>
       {subtitle && <div className="mt-2 text-slate-200">{subtitle}</div>}
+    </div>
+  );
+}
+
+
+/* ---------------- Confirm dialog ---------------- */
+/**
+ * دیالوگ تأیید قابل‌دسترس به‌جای window.confirm.
+ * confirm() بومی در مرورگرهای In-App (اینستاگرام/تلگرام) یا بلاک می‌شود یا
+ * بدشکل است؛ این کامپوننت فوکوس را داخل دیالوگ نگه می‌دارد و Esc را می‌بندد.
+ */
+interface ConfirmRequest {
+  message: string;
+  title?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  /** برای تأییدهای کم‌خطر (مثل «شروع دوباره») می‌تواند خاموش شود */
+  confirmOnEnter?: boolean;
+}
+
+export function useConfirm() {
+  const [req, setReq] = useState<(ConfirmRequest & { resolve: (v: boolean) => void }) | null>(null);
+
+  const confirm = useCallback((message: string, opts: Omit<ConfirmRequest, "message"> = {}) => {
+    return new Promise<boolean>((resolve) => setReq({ message, ...opts, resolve }));
+  }, []);
+
+  const settle = (value: boolean) => {
+    setReq((cur) => {
+      cur?.resolve(value);
+      return null;
+    });
+  };
+
+  const dialog = req ? (
+    <ConfirmDialog
+      {...req}
+      onCancel={() => settle(false)}
+      onConfirm={() => settle(true)}
+    />
+  ) : null;
+
+  return { confirm, dialog };
+}
+
+export function ConfirmDialog({
+  message,
+  title = "مطمئنی؟",
+  confirmLabel = "بله",
+  cancelLabel = "انصراف",
+  danger,
+  onConfirm,
+  onCancel,
+}: ConfirmRequest & { onConfirm: () => void; onCancel: () => void }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    confirmRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onCancel();
+        return;
+      }
+      // نگه‌داشتن فوکوس داخل دیالوگ
+      if (e.key === "Tab" && panelRef.current) {
+        const nodes = panelRef.current.querySelectorAll<HTMLElement>("button,[href],input,select,textarea,[tabindex]:not([tabindex='-1'])");
+        if (nodes.length === 0) return;
+        const first = nodes[0];
+        const last = nodes[nodes.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      prev?.focus?.();
+    };
+  }, [onCancel]);
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/70 p-0 sm:items-center sm:p-4" onClick={onCancel}>
+      <div
+        ref={panelRef}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="confirm-title"
+        aria-describedby="confirm-message"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md animate-pop rounded-t-3xl border border-white/15 bg-slate-900 p-5 shadow-2xl sm:rounded-3xl"
+      >
+        <h2 id="confirm-title" className="text-lg font-black">{title}</h2>
+        <p id="confirm-message" className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-300">{message}</p>
+        <div className="mt-5 grid grid-cols-2 gap-2">
+          <Button variant="secondary" size="lg" onClick={onCancel}>{cancelLabel}</Button>
+          <Button ref={confirmRef} variant={danger ? "danger" : "primary"} size="lg" onClick={onConfirm}>{confirmLabel}</Button>
+        </div>
+      </div>
     </div>
   );
 }
