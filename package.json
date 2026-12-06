@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "clsx": "2.1.1",
@@ -20,15 +22,27 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.1.17",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.14",
     "@types/node": "22.19.17",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "5.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-react-refresh": "^0.4.26",
+    "globals": "^15.15.0",
+    "jsdom": "^25.0.1",
     "tailwindcss": "4.1.17",
     "typescript": "5.9.3",
+    "typescript-eslint": "^8.74.0",
     "vite": "7.3.2",
     "vite-plugin-singlefile": "2.3.0",
     "vitest": "^5.1.2"
   },
-  "description": "شب‌بازی — بازی‌های گروهی دورهمی با حالت آنلاین"
+  "description": "شب‌بازی — بازی‌های گروهی دورهمی با حالت آنلاین",
+  "engines": {
+    "node": "^22.12.0 || >=24.0.0"
+  }
 }

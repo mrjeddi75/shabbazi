@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Banner, Button, Card } from "@/components/ui";
+import { Banner, Button, Card, useConfirm } from "@/components/ui";
 import { applyMove, applyRoll, COLORS, Die, FINISH, legalMoves, MenchBoard, menchLegalSet, nextTurn, type MG } from "@/games/Mench";
 import { beep, explosion, randInt, toFa, vibrate } from "@/lib/utils";
 import { cn } from "@/utils/cn";
@@ -27,6 +27,9 @@ export const menchOnline: OnlineGame<G, A> = {
   min: 2,
   max: 4,
   accent: "from-yellow-400 to-red-500",
+  // منچ ۲ تا ۴ نفره است؛ میزبان یکی از مهره‌ها را دارد و هم‌زمان نوبت‌ها را هم مدیریت می‌کند
+  hostPlays: true,
+  hostRoleHint: "سازنده‌ی اتاق خودش هم مهره دارد و بازی می‌کند",
   init: (players) => {
     const seats = COLOR_SETS[players.length];
     const owners: Record<number, string> = {};
@@ -63,6 +66,7 @@ export const menchOnline: OnlineGame<G, A> = {
     return g;
   },
   View: ({ g, me, hostId, members, send }) => {
+    const { confirm, dialog } = useConfirm();
     const cur = g.seats[g.turn];
     const myColors = g.seats.filter((c) => g.owners[c] === me);
     const myTurn = g.owners[cur] === me && g.phase !== "over";
@@ -179,9 +183,16 @@ export const menchOnline: OnlineGame<G, A> = {
             {g.phase !== "over" && (
               <Button variant="ghost" size="sm" onClick={() => send({ type: "skip" })}>⏭ رد کردن نوبت (اگه کسی قطع شد)</Button>
             )}
-            <Button variant="secondary" size="sm" onClick={() => (g.phase === "over" || confirm("بازی از اول شروع بشه؟")) && send({ type: "again" })}>🔁 شروع دوباره</Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={async () => (g.phase === "over" || (await confirm("بازی از اول شروع بشه؟", { title: "شروع دوباره", confirmLabel: "از نو" }))) && send({ type: "again" })}
+            >
+              🔁 شروع دوباره
+            </Button>
           </div>
         )}
+        {dialog}
       </>
     );
   },

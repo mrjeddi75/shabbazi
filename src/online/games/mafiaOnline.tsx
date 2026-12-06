@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Banner, Button, Card, SectionTitle } from "@/components/ui";
+import { Banner, Button, Card, SectionTitle, useConfirm } from "@/components/ui";
 import { ROLE_BY_ID, TEAM_LABEL, suggestRoles, type RoleDef, type Team } from "@/data/mafia";
 import { beep, shuffle, toFa, vibrate } from "@/lib/utils";
 import { cn } from "@/utils/cn";
@@ -47,6 +47,9 @@ export const mafiaOnline: OnlineGame<G, A> = {
   min: 4,
   max: 20,
   accent: "from-rose-500 to-red-800",
+  // مافیا: سازنده گرداننده است و نقش نمی‌گیرد (در init هم فیلتر می‌شود)
+  hostPlays: false,
+  hostRoleHint: "سازنده گرداننده است و نقش نمی‌گیرد",
   init: (players, _opts, hostId) => {
     const ps = players.map((p) => p.uid).filter((u) => u !== hostId);
     return { narrator: hostId, players: ps, ...deal(ps), stage: 0, over: false };
@@ -67,6 +70,7 @@ export const mafiaOnline: OnlineGame<G, A> = {
     return g;
   },
   View: ({ g, me, members, send }) => {
+    const { confirm, dialog } = useConfirm();
     const isNarrator = me === g.narrator;
     const myRole: RoleDef | undefined = ROLE_BY_ID[g.roles[me]];
     const role = (u: string) => ROLE_BY_ID[g.roles[u]];
@@ -168,7 +172,16 @@ export const mafiaOnline: OnlineGame<G, A> = {
           </div>
         </Card>
 
-        {isNarrator && <Button variant="danger" full onClick={() => confirm("بازی تموم بشه و نقش‌ها برای همه نمایش داده بشه؟") && send({ type: "end" })}>پایان بازی و نمایش نقش‌ها</Button>}
+        {isNarrator && (
+          <Button
+            variant="danger"
+            full
+            onClick={async () => (await confirm("بازی تموم بشه و نقش‌ها برای همه نمایش داده بشه؟", { title: "پایان مافیا", confirmLabel: "پایان و نمایش نقش‌ها", danger: true })) && send({ type: "end" })}
+          >
+            پایان بازی و نمایش نقش‌ها
+          </Button>
+        )}
+        {dialog}
       </>
     );
   },

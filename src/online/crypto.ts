@@ -16,6 +16,8 @@ export interface RoomCipher {
   seal(value: unknown): Promise<string>;
   /** برگرداندن شیء از متن دریافتی؛ نامعتبر → null */
   open(payload: unknown): Promise<Record<string, unknown> | null>;
+  /** آیا رمزنگاری واقعی در دسترس است؟ (برای هشدار به کاربر) */
+  available(): Promise<boolean>;
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -50,11 +52,17 @@ export function createRoomCipher(code: string): RoomCipher {
   const keyPromise: Promise<CryptoKey | null> = deriveKey(code).catch(() => null);
 
   return {
+    async available(): Promise<boolean> {
+      return Boolean((await keyPromise) && subtleCrypto());
+    },
+
     async seal(value: unknown): Promise<string> {
       const text = JSON.stringify(value ?? null);
       const key = await keyPromise;
       const subtle = subtleCrypto();
-      if (!key || !subtle) return FALLBACK + text; // محیط بدون WebCrypto (http غیرامن)
+      // بدون WebCrypto هیچ رمزنگاری‌ای ممکن نیست؛ به‌جای ارسال متن ساده (که
+      // ادعای «بروکر محتوا را نمی‌بیند» را نقض می‌کرد) یک پیام بسته‌ی inert می‌فرستیم
+      if (!key || !subtle) return FALLBACK + "{}";
       const iv = new Uint8Array(new ArrayBuffer(12));
       crypto.getRandomValues(iv);
       const cipher = await subtle.encrypt({ name: "AES-GCM", iv }, key, te.encode(text));
@@ -64,12 +72,12 @@ export function createRoomCipher(code: string): RoomCipher {
     async open(payload: unknown): Promise<Record<string, unknown> | null> {
       if (typeof payload !== "string" || payload.length === 0) return null;
 
+      // قالب قدیمی متن‌ساده فقط برای پیام خالیِ سازگاری پذیرفته می‌شود؛
+      // هر داده‌ی دیگری در آن قالب نادیده گرفته می‌شود تا تزریق ممکن نباشد.
       if (payload.startsWith(FALLBACK)) {
-        try {
-          return JSON.parse(payload.slice(FALLBACK.length)) as Record<string, unknown>;
-        } catch {
-          return null;
-        }
+        const body = payload.slice(FALLBACK.length).trim();
+        if (body === "" || body === "{}") return null;
+        return null;
       }
       if (!payload.startsWith(PREFIX)) return null;
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { toFa } from "@/lib/utils";
+import { toFa, uid as makeId } from "@/lib/utils";
 import { cn } from "@/utils/cn";
 import type { ChatMessage, RoomAction } from "./types";
 
@@ -54,7 +54,7 @@ export default function RoomChat({ messages, uid, connected, send }: Props) {
     if (!text || !connected) return;
     if (Date.now() - lastSent.current < 800) return;
     lastSent.current = Date.now();
-    send({ type: "chat", id: crypto.randomUUID(), text });
+    send({ type: "chat", id: makeId("c"), text });
     setDraft("");
     inputRef.current?.focus();
   };

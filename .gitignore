@@ -3,6 +3,8 @@ node_modules/
 
 # build output (GitHub Actions builds it on the server)
 dist/
+coverage/
+*.tsbuildinfo
 
 # logs
 *.log

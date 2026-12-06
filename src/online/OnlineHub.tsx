@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { Button, Card, GameShell, SectionTitle, Stepper, Toggle } from "@/components/ui";
+import { Button, Card, ConfirmDialog, GameShell, SectionTitle, Stepper, Toggle, useConfirm } from "@/components/ui";
 import { useLocalStorage } from "@/lib/hooks";
 import { toFa } from "@/lib/utils";
 import { cn } from "@/utils/cn";
 import { OfflineDot } from "./common";
 import { CODE_LEN, getUid, joinLink, normalizeCode, randomCode, resetUid } from "./identity";
-import { gameOpts, ONLINE_BY_ID, ONLINE_GAMES, roomReducer } from "./registry";
+import { gameOpts, hostPlays, hostUidOf, ONLINE_BY_ID, ONLINE_GAMES, roomReducer, selectablePlayers } from "./registry";
 import { BROKERS } from "./relay";
 import { clearSavedRoom, useRoom, useRoomList, type RoomStatus } from "./room";
 import RoomChat from "./RoomChat";
@@ -16,6 +16,30 @@ const ACCENT = "from-violet-500 to-fuchsia-600";
 interface Session {
   role: "host" | "guest";
   code: string;
+}
+
+const SESSION_KEY = "gamenight.session";
+
+/** نشست در sessionStorage می‌ماند تا رفرش صفحه اتاق را از بین نبرد (ولی تب جدید نه). */
+function readSession(): Session | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as Session;
+    if (s && (s.role === "host" || s.role === "guest") && typeof s.code === "string" && s.code.length >= 6) return s;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSession(s: Session | null) {
+  try {
+    if (s) sessionStorage.setItem(SESSION_KEY, JSON.stringify(s));
+    else sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    /* ignore */
+  }
 }
 
 async function copy(text: string) {
@@ -52,14 +76,20 @@ export default function OnlineHub({ onBack, joinCode }: { onBack: () => void; jo
   const [name, setName] = useLocalStorage<string>("gamenight.name", "");
   const [pub, setPub] = useLocalStorage<boolean>("gamenight.publicRoom", true);
   const [code, setCode] = useState(normalizeCode(joinCode ?? ""));
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<Session | null>(readSession);
   const [err, setErr] = useState("");
   const [copied, setCopied] = useState(false);
+  const [askNewUid, setAskNewUid] = useState(false);
+  const { dialog } = useConfirm();
   const { rooms, relays, ready } = useRoomList(!session, uid);
 
   useEffect(() => {
     if (joinCode) setCode(normalizeCode(joinCode));
   }, [joinCode]);
+
+  useEffect(() => {
+    writeSession(session);
+  }, [session]);
 
   const trimmed = name.trim();
 
@@ -73,6 +103,7 @@ export default function OnlineHub({ onBack, joinCode }: { onBack: () => void; jo
         setPub={setPub}
         onLeave={() => {
           if (session.role === "host") clearSavedRoom(session.code);
+          writeSession(null);
           setSession(null);
           if (window.location.hash.includes("join=")) window.location.hash = "/online";
         }}
@@ -117,10 +148,10 @@ export default function OnlineHub({ onBack, joinCode }: { onBack: () => void; jo
                   setTimeout(() => setCopied(false), 1500);
                 }
               }}
-              onDoubleClick={() => confirm("شناسه‌ی جدید ساخته بشه؟") && setUid(resetUid())}
+              onDoubleClick={() => setAskNewUid(true)}
               title="کپی (دابل‌کلیک برای شناسه‌ی جدید)"
               dir="ltr"
-              className="rounded-2xl bg-white/10 px-3 py-2.5 font-mono text-lg font-black tracking-widest hover:bg-white/15"
+              className="rounded-2xl bg-white/10 px-2.5 py-2.5 font-mono text-base font-black tracking-widest hover:bg-white/15 min-[380px]:px-3 min-[380px]:text-lg"
             >
               {copied ? "✅" : uid}
             </button>
@@ -196,7 +227,7 @@ export default function OnlineHub({ onBack, joinCode }: { onBack: () => void; jo
               placeholder="کد اتاق"
               dir="ltr"
               autoCapitalize="characters"
-              className="rounded-2xl border border-white/10 bg-white/5 px-4 py-2.5 text-center font-mono text-2xl font-black tracking-[0.3em] outline-none focus:border-violet-400"
+              className="w-full min-w-0 rounded-2xl border border-white/10 bg-white/5 px-3 py-3 text-center font-mono text-xl font-black tracking-[0.18em] outline-none focus:border-violet-400 min-[380px]:px-4 min-[380px]:text-2xl min-[380px]:tracking-[0.3em]"
             />
             <Button type="submit" size="lg" variant="success" disabled={code.length < 6}>
               ورود 🚪
@@ -216,6 +247,20 @@ export default function OnlineHub({ onBack, joinCode }: { onBack: () => void; jo
           <li>بازی‌ها: {ONLINE_GAMES.map((g) => `${g.emoji} ${g.name}`).join("، ")}</li>
         </ul>
       </Card>
+      {dialog}
+      {askNewUid && (
+        <ConfirmDialog
+          title="شناسه‌ی جدید؟"
+          message="با ساخت شناسه‌ی تازه، عضو اتاق‌های فعلی دیگر شناخته نمی‌شوی. ادامه می‌دهی؟"
+          confirmLabel="بساز"
+          danger
+          onCancel={() => setAskNewUid(false)}
+          onConfirm={() => {
+            setAskNewUid(false);
+            setUid(resetUid());
+          }}
+        />
+      )}
     </GameShell>
   );
 }
@@ -250,6 +295,11 @@ function RoomRow({ r, onJoin }: { r: RoomInfo; onJoin: () => void }) {
 }
 
 /* ================================ ROOM ================================ */
+
+/** تعداد بازیکنان واقعی برای یک بازی: در بازی‌های گرداننده‌محور، میزبان شمرده نمی‌شود. */
+function playerCount(state: Parameters<typeof selectablePlayers>[0], def: Parameters<typeof selectablePlayers>[1]) {
+  return selectablePlayers(state, def).players.length;
+}
 const STATUS_TEXT: Record<RoomStatus, string> = {
   connecting: "در حال اتصال…",
   ready: "● متصل",
@@ -277,12 +327,17 @@ function RoomScreen({
 }) {
   const { status, relays, state, send, retry } = useRoom({ role: session.role, code: session.code, uid, name, pub, reducer: roomReducer });
   const [copied, setCopied] = useState(false);
+  const { confirm, dialog } = useConfirm();
   const isHost = session.role === "host";
   const link = joinLink(session.code);
 
-  const leave = () => {
+  const leave = async () => {
     if (status === "kicked" || status === "closed" || status === "notfound") return onLeave();
-    if (confirm(isHost ? "با خروج میزبان، اتاق برای همه بسته می‌شه. خارج می‌شی؟" : "از اتاق خارج می‌شی؟")) onLeave();
+    const ok = await confirm(
+      isHost ? "با خروج میزبان، اتاق برای همه بسته می‌شه. خارج می‌شی؟" : "از اتاق خارج می‌شی؟",
+      { title: isHost ? "بستن اتاق؟" : "خروج از اتاق؟", confirmLabel: "خارج شو", danger: isHost },
+    );
+    if (ok) onLeave();
   };
 
   const share = async () => {
@@ -326,7 +381,11 @@ function RoomScreen({
       {fatal && (
         <Card className="text-center">
           <div className="text-5xl">{status === "kicked" ? "🚫" : "🚪"}</div>
-          <p className="mt-3 leading-7 text-rose-200">{status === "kicked" ? "میزبان تو رو از اتاق خارج کرد." : "میزبان اتاق رو بست."}</p>
+          <p className="mt-3 leading-7 text-rose-200">
+            {status === "kicked"
+              ? "میزبان تو رو از اتاق خارج کرد. اگر فکر می‌کنی اشتباهی بوده، ازش بخواه دوباره اضافه‌ت کنه."
+              : "میزبان اتاق رو بست."}
+          </p>
           <Button className="mt-4" variant="secondary" onClick={onLeave}>
             بازگشت به لیست اتاق‌ها
           </Button>
@@ -362,9 +421,9 @@ function RoomScreen({
 
           {inGame && def ? (
             <>
-              <def.View g={state.g} me={uid} hostId={state.hostUid ?? state.code} members={state.members} send={(a: unknown) => send({ type: "g", a })} />
+              <def.View g={state.g} me={uid} hostId={hostUidOf(state)} members={state.members} send={(a: unknown) => send({ type: "g", a })} />
               {isHost && (
-                <Button variant="ghost" onClick={() => confirm("بازی تموم بشه و برگردید به لابی؟") && send({ type: "lobby" })}>
+                <Button variant="ghost" onClick={async () => (await confirm("بازی تموم بشه و همه به لابی برگردن؟", { title: "پایان بازی", confirmLabel: "بله، برگردیم" })) && send({ type: "lobby" })}>
                   🏠 بازگشت همه به لابی
                 </Button>
               )}
@@ -373,7 +432,7 @@ function RoomScreen({
             <>
               <Card className="text-center">
                 <div className="text-sm text-slate-400">کد اتاق</div>
-                <div dir="ltr" className="font-mono text-3xl font-black tracking-[0.2em] sm:text-4xl sm:tracking-[0.3em]">{state.code}</div>
+                <div dir="ltr" className="font-mono text-[clamp(1.35rem,6.5vw,2.25rem)] font-black tracking-[0.12em] sm:tracking-[0.3em]">{state.code}</div>
                 <div className="mt-3 flex flex-wrap justify-center gap-2">
                   <Button size="sm" variant="secondary" onClick={share}>{copied ? "✅ لینک کپی شد" : "📤 اشتراک لینک دعوت"}</Button>
                   <Button
@@ -403,13 +462,14 @@ function RoomScreen({
                     <div key={m.uid} className={cn("flex items-center gap-2 rounded-xl px-3 py-2", m.online ? "bg-white/5" : "bg-black/20 opacity-60")}>
                       <OfflineDot online={m.online} />
                       <span className="font-bold">{m.name}</span>
-                      {m.uid === (state.hostUid ?? state.code) && <span title="میزبان">👑</span>}
+                      {m.uid === hostUidOf(state) && <span title="میزبان">👑</span>}
                       {m.uid === uid && <span className="text-xs text-violet-300">(تو)</span>}
                       <span dir="ltr" className="ms-auto hidden font-mono text-xs text-slate-500 min-[400px]:inline">{m.uid}</span>
                       {isHost && m.uid !== uid && (
                         <button
-                          onClick={() => confirm(`${m.name} از اتاق خارج بشه؟`) && send({ type: "kick", uid: m.uid })}
-                          className="rounded-lg bg-white/5 px-2 py-0.5 text-xs hover:bg-rose-500/40"
+                          onClick={async () => (await confirm(`${m.name} از اتاق خارج بشه؟`, { title: "اخراج بازیکن", confirmLabel: "اخراج کن", danger: true })) && send({ type: "kick", uid: m.uid })}
+                          aria-label={`اخراج ${m.name}`}
+                          className="flex h-9 min-w-9 items-center justify-center rounded-xl bg-white/5 px-2 text-xs hover:bg-rose-500/40"
                         >
                           ✕
                         </button>
@@ -418,6 +478,24 @@ function RoomScreen({
                   ))}
                 </div>
                 {online.length < 2 && <p className="mt-3 text-center text-xs text-slate-400">منتظر بقیه… لینک دعوت رو بفرست یا بگو از لیست اتاق‌ها عضو بشن.</p>}
+                {isHost && (state.kicked?.length ?? 0) > 0 && (
+                  <div className="mt-4 border-t border-white/10 pt-3">
+                    <div className="mb-2 text-xs text-slate-400">🚫 مسدودشده‌ها (می‌تونی برگردونیشون)</div>
+                    <div className="flex flex-wrap gap-2">
+                      {state.kicked!.map((k) => (
+                        <button
+                          key={k}
+                          onClick={() => send({ type: "unblock", uid: k })}
+                          dir="ltr"
+                          className="rounded-full bg-white/5 px-3 py-1 font-mono text-xs text-slate-300 hover:bg-emerald-500/30"
+                          title="رفع مسدودی"
+                        >
+                          {k} ↺
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </Card>
 
               <Card>
@@ -425,7 +503,8 @@ function RoomScreen({
                 <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2">
                   {ONLINE_GAMES.map((g) => {
                     const active = state.game === g.id;
-                    const enough = online.length >= g.min;
+                    const needed = playerCount(state, g);
+                    const enough = needed >= g.min;
                     return (
                       <button
                         key={g.id}
@@ -443,6 +522,11 @@ function RoomScreen({
                         <div className="text-xs text-slate-400">{g.desc}</div>
                         <div className={cn("mt-1 text-xs", enough ? "text-emerald-300" : "text-amber-300")}>
                           👥 {g.min === g.max ? toFa(g.min) : `${toFa(g.min)} تا ${toFa(g.max)}`} نفر
+                          {g.hostPlays === false ? " (بدون میزبان)" : ""}
+                        </div>
+                        <div className="mt-1 text-[11px] leading-5 text-slate-400">
+                          {hostPlays(g) ? "👑 میزبان هم بازی می‌کند" : "🎙️ میزبان گرداننده است"}
+                          {g.hostRoleHint ? ` — ${g.hostRoleHint}` : ""}
                         </div>
                       </button>
                     );
@@ -467,7 +551,11 @@ function RoomScreen({
                 </Card>
               )}
 
-              {def?.id === "mafia" && <p className="text-center text-xs text-slate-400">در مافیای آنلاین، میزبان گرداننده‌ست و نقش نمی‌گیره.</p>}
+              {def && !hostPlays(def) && (
+                <p className="text-center text-xs text-slate-400">
+                  در «{def.name}» میزبان گرداننده‌ست و در بازی نقش/صندلی ندارد.
+                </p>
+              )}
 
               {isHost ? (
                 <>
@@ -475,12 +563,21 @@ function RoomScreen({
                     size="xl"
                     full
                     className={cn("bg-gradient-to-br", def?.accent ?? ACCENT)}
-                    disabled={!def || online.length < def.min}
+                    disabled={!def || playerCount(state, def) < def.min}
                     onClick={() => send({ type: "start" })}
                   >
-                    {!def ? "یک بازی انتخاب کن" : online.length < def.min ? `حداقل ${toFa(def.min)} نفر لازمه` : `شروع ${def.name} 🚀`}
+                    {!def ? "یک بازی انتخاب کن" : playerCount(state, def) < def.min ? `حداقل ${toFa(def.min)} بازیکن لازمه` : `شروع ${def.name} 🚀`}
                   </Button>
-                  {def && online.length > def.max && <p className="text-center text-xs text-amber-300">فقط {toFa(def.max)} نفر اول بازی می‌کنن و بقیه تماشاگرن.</p>}
+                  {def && playerCount(state, def) > def.max && (
+                    <p className="text-center text-xs text-amber-300">فقط {toFa(def.max)} نفر اول بازی می‌کنن و بقیه تماشاگرن.</p>
+                  )}
+                  {def && (
+                    <p className="text-center text-xs leading-6 text-slate-400">
+                      {hostPlays(def)
+                        ? `👑 تو هم به‌عنوان میزبان بازیکنی؛ الان ${toFa(playerCount(state, def))} نفر آماده‌ایم.`
+                        : `🎙️ تو گرداننده‌ای و نقش نمی‌گیری؛ ${toFa(playerCount(state, def))} بازیکن آماده‌اند (بدون تو).`}
+                    </p>
+                  )}
                 </>
               ) : (
                 <Card className="text-center text-slate-300">⏳ منتظر میزبان برای شروع بازی…</Card>
@@ -488,6 +585,7 @@ function RoomScreen({
             </>
           )}
           <div aria-hidden="true" className="h-16 shrink-0" />
+          {dialog}
           <RoomChat messages={state.chat ?? []} uid={uid} connected={status === "ready"} send={send} />
         </>
       )}
