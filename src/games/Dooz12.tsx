@@ -8,7 +8,7 @@ const ACCENT = "from-lime-400 to-emerald-600";
 export const PCOL = ["#f43f5e", "#38bdf8"];
 
 export type P = 0 | 1;
-export type Cell = P | null;
+type Cell = P | null;
 
 /* ------------------------------ board geometry ------------------------------ */
 const COORDS: [number, number][] = [];
@@ -71,13 +71,13 @@ export const initial = (turn: P = 0): S => ({
 export const count = (board: Cell[], p: P) => board.filter((c) => c === p).length;
 const inMill = (board: Cell[], i: number, p: P) => LINES_OF[i].some((l) => l.every((j) => board[j] === p));
 
-export function removable(board: Cell[], o: P): number[] {
+function removable(board: Cell[], o: P): number[] {
   const all = board.map((c, i) => (c === o ? i : -1)).filter((i) => i >= 0);
   const free = all.filter((i) => !inMill(board, i, o));
   return free.length ? free : all;
 }
 
-export function moveTargets(board: Cell[], hand: [number, number], p: P, i: number, flying: boolean): number[] {
+function moveTargets(board: Cell[], hand: [number, number], p: P, i: number, flying: boolean): number[] {
   if (board[i] !== p) return [];
   if (flying && hand[p] === 0 && count(board, p) === 3) return board.map((c, j) => (c === null ? j : -1)).filter((j) => j >= 0);
   return ADJ[i].filter((j) => board[j] === null);

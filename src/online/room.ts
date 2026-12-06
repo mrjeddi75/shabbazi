@@ -9,12 +9,12 @@ export type RoomStatus = "connecting" | "ready" | "reconnecting" | "notfound" | 
 type Reducer = (s: RoomState, a: RoomAction, uid: string) => RoomState;
 type WSCtor = RelayOptions["WS"];
 
-export const topics = (code: string) => ({
+const topics = (code: string) => ({
   info: `${TOPIC_PREFIX}/rooms/${code}`,
   state: `${TOPIC_PREFIX}/r/${code}/s`,
   act: `${TOPIC_PREFIX}/r/${code}/a`,
 });
-export const ROOMS_WILDCARD = `${TOPIC_PREFIX}/rooms/+`;
+const ROOMS_WILDCARD = `${TOPIC_PREFIX}/rooms/+`;
 
 const UID_RE = UID_PATTERN;
 /** سقف اعضای هر اتاق؛ جلوی پر شدن اتاق با ورودهای خودکار را می‌گیرد */
@@ -144,7 +144,7 @@ interface Listener {
 }
 
 /* ================================ HOST ================================ */
-export class HostRoom {
+class HostRoom {
   private relay: Relay;
   private state: RoomState;
   private sid = rid();
@@ -386,7 +386,7 @@ export class HostRoom {
 }
 
 /* ================================ GUEST ================================ */
-export class GuestRoom {
+class GuestRoom {
   private relay: Relay;
   private T: ReturnType<typeof topics>;
   private state: RoomState | null = null;

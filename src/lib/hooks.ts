@@ -19,7 +19,7 @@ export function useLocalStorage<T>(key: string, initial: T) {
   return [value, setValue] as const;
 }
 
-export const DEFAULT_PLAYERS = ["علی", "سارا", "رضا", "مریم", "امیر"];
+const DEFAULT_PLAYERS = ["علی", "سارا", "رضا", "مریم", "امیر"];
 
 export function usePlayers() {
   return useLocalStorage<string[]>("gamenight.players", DEFAULT_PLAYERS);
