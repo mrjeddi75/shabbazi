@@ -56,7 +56,7 @@ function rid(n = 12) {
   return Array.from(a, (x) => (x % 36).toString(36)).join("");
 }
 
-export interface Will {
+interface Will {
   topic: string;
   payload: string;
   retain: boolean;
@@ -70,7 +70,7 @@ interface ConnHandlers {
 
 type WSCtor = new (url: string, protocols?: string | string[]) => WebSocket;
 
-export class MqttConn {
+class MqttConn {
   private ws: WebSocket | null = null;
   private buf = new Uint8Array(0);
   private pingTimer: ReturnType<typeof setInterval> | null = null;

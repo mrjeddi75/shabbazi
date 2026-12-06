@@ -48,7 +48,7 @@ const STARS = START.map((s) => s + 8);
 const SAFE = new Set([...START, ...STARS]);
 export const FINISH = 56;
 
-export function piecePos(c: number, p: number, k: number): [number, number] {
+function piecePos(c: number, p: number, k: number): [number, number] {
   if (p < 0) return BASE[c][k];
   if (p <= 50) {
     const [x, y] = TRACK[(START[c] + p) % 52];

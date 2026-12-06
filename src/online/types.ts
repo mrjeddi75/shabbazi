@@ -82,9 +82,3 @@ export interface OnlineGame<G = unknown, A = unknown> {
   View: ComponentType<GameViewProps<G, A>>;
 }
 
-export type Msg =
-  | { t: "hello"; uid: string; name: string }
-  | { t: "act"; a: RoomAction }
-  | { t: "state"; s: RoomState }
-  | { t: "kicked" }
-  | { t: "ping" };

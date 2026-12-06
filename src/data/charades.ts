@@ -1,4 +1,4 @@
-export interface WordCategory {
+interface WordCategory {
   id: string;
   name: string;
   emoji: string;
@@ -97,10 +97,4 @@ export const CHARADES_CATEGORIES: WordCategory[] = [
       "پفک", "چیپس", "هندوانه", "انار", "خرما", "آلوچه", "ذرت مکزیکی", "چای", "دوغ", "شربت سکنجبین", "نوشابه", "قهوه ترک",
     ],
   },
-];
-
-export const CHARADES_IDEAS = [
-  "با انگشت تعداد کلمات رو نشون بده",
-  "گوش رو بگیر یعنی «هم‌قافیه»",
-  "دست رو بکش روی بازو یعنی «کل عبارت»",
 ];
